@@ -31,7 +31,7 @@ Curate the shared Brewfile to exclude packages requiring newer macOS.
 | `brew-sync.sh` | launchd weekly Wed 02:00 | all 3 | dump `Brewfile.<MachineName>` to NAS |
 | `brew-bundle-install.sh` | **manual only** | all 3 | install from shared Brewfile on this Mac |
 | `sync-macs.sh` | **manual only** | MacBook or Mini | install shared Brewfile on BOTH Macs via SSH |
-| `brew-diff-email.sh` | launchd weekly Wed 03:00 | MacBook only | diff both Brewfiles, send HTML email |
+| `brew-diff-email.sh` | launchd weekly Wed 03:00 | Mini only | diff both Brewfiles, send HTML email |
 
 The three scheduled jobs form one weekly pipeline on **Wednesday**, staggered
 one hour apart so each stage feeds the next: **01:00** update/upgrade →
@@ -92,11 +92,19 @@ network-ops is not mounted; rotation applies to whichever dir is active.
 
 | Machine | Scripts | Plists loaded | Notes |
 |---|---|---|---|
-| NLMacbookProM3 | all 6 in `/usr/local/bin/` | brewsync, brewupdate, brewdiff | Primary machine; diff email runs here |
-| NLMacMiniM1 | 4 in `/usr/local/bin/` | brewsync, brewupdate | No brew-diff-email (MacBook sends) |
+| NLMacbookProM3 | all 6 in `/usr/local/bin/` | brewsync, brewupdate | Travels; brewdiff retired 2026-11-25 |
+| NLMacMiniM1 | 5 in `/usr/local/bin/` | brewsync, brewupdate, brewdiff | Always home; sends the diff email |
 | MZMacMini | **none (isolated)** | **none** | **ISOLATED 2026-09-22 (security issue) — OUT OF SCOPE, no deploy until re-enabled.** Confirmed live: no `com.user.*` agents installed. Earlier "scp deploy — brewsync/brewupdate" was aspirational, never actually scheduled (T28/T31). Re-enable per `spike-chilli-network/decisions/mac-ssh-mesh.md`; keep MZ in `install-launchd-agents.sh` machine-detection for that future deploy. |
 
 SSH key auth is configured between MacBook and Mini (no password prompts).
+
+**The diff email moved to the Mini on 2026-11-25** (Nick: it's the always-on home machine; the MacBook travels). From
+14 Oct to 18 Nov every MacBook send had failed silently in Mail (osascript). The installer now retires the MacBook's
+`com.user.brewdiff` (its plist is kept in `~/.local/state/brew-sync/retired-agents/`); the MacBook's old copy of
+`brew-diff-email.sh` in `/usr/local/bin/` is left in place and unused. **Missed-week alert:** the script pings the
+Healthchecks check `brew-diff` (cron Wed 03:00, 6 h grace): a success pings, a failure pings `/fail`, and a missed week
+turns the check down, which alerts Nick. The ping URL lives outside the repo, in the Mini's
+`~/.config/brew-sync/heartbeats.env` (`HB_URL_BREW_DIFF`, mode 600).
 
 ---
 
@@ -162,16 +170,16 @@ launchctl list | grep com.user.brew   # verify
 Manual equivalent (if you must, e.g. on MZMacMini with no repo — note the **`xattr -d`** line):
 
 ```bash
-# MacBook / Mini (adjust list per machine — Mini has no brewdiff)
+# MacBook / Mini (adjust list per machine — only the Mini runs brewdiff)
 cp launchd/com.user.brewupdate.plist ~/Library/LaunchAgents/
 cp launchd/com.user.brewsync.plist   ~/Library/LaunchAgents/
-cp launchd/com.user.brewdiff.plist   ~/Library/LaunchAgents/  # MacBook only
+cp launchd/com.user.brewdiff.plist   ~/Library/LaunchAgents/  # Mini only
 
 xattr -d com.apple.quarantine ~/Library/LaunchAgents/com.user.brew*.plist 2>/dev/null || true
 
 launchctl load ~/Library/LaunchAgents/com.user.brewupdate.plist
 launchctl load ~/Library/LaunchAgents/com.user.brewsync.plist
-launchctl load ~/Library/LaunchAgents/com.user.brewdiff.plist  # MacBook only
+launchctl load ~/Library/LaunchAgents/com.user.brewdiff.plist  # Mini only
 
 # Verify
 launchctl list | grep com.user.brew

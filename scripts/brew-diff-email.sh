@@ -3,8 +3,9 @@
 # brew-diff-email.sh
 # Spike & Chilli Home Network (E2) — Weekly Brew Diff Email
 # =============================================================================
-# Automated — runs weekly via com.user.brewdiff (Sunday 04:00, after brew-sync
-# at 02:00 so Brewfiles are fresh).
+# Automated — runs weekly via com.user.brewdiff on NLMacMiniM1 (Wednesday 03:00,
+# after brew-sync at 02:00 so Brewfiles are fresh). It ran on the MacBook until
+# 2026-11-25; it moved to the Mini because the Mini is always home (Nick).
 #
 # Fetches both per-machine Brewfiles from network-ops/data/brew-sync/, diffs
 # them, and sends a styled HTML email summarising what differs.
@@ -46,6 +47,16 @@ SSHNAS(){ ssh -o BatchMode=yes -o ConnectTimeout=8 "$NAS_SSH" "$@"; }
 EMAIL="nickleigh78@gmail.com"
 MAX_LOG_FILES=15
 
+# Missed-week alert (2026-11-25): the Healthchecks check "brew-diff" expects a ping every
+# Wednesday ~03:00 (6 h grace). Success pings the URL and a failure pings URL/fail. The URL
+# lives outside the repo; with no file there's no ping, and the check reads DOWN.
+HB_ENV="${HB_ENV:-$HOME/.config/brew-sync/heartbeats.env}"
+[ -r "$HB_ENV" ] && . "$HB_ENV"
+hb_ping() {  # $1 = "" or "/fail", $2 = a short body
+    [ -n "${HB_URL_BREW_DIFF:-}" ] || return 0
+    curl -fsS -m 20 --retry 2 -o /dev/null --data-raw "$2" "${HB_URL_BREW_DIFF}$1" 2>/dev/null || true
+}
+
 MACHINE="$(scutil --get ComputerName 2>/dev/null || echo "unknown")"
 DATE_DISPLAY="$(date '+%A %-d %B %Y')"
 DATE_SHORT="$(date '+%Y-%m-%d')"
@@ -71,6 +82,7 @@ push_log() {
 # ---------------------------------------------------------------------------
 if ! SSHNAS true 2>/dev/null; then
     log "✗ NAS unreachable over SSH — skipping diff email (away or NAS down)"
+    hb_ping /fail "NAS unreachable over SSH"
     push_log
     exit 1
 fi
@@ -85,11 +97,13 @@ MACBOOK_FILE="$STAGE/Brewfile.NLMacBookProM3"
 # ---------------------------------------------------------------------------
 if ! SSHNAS "cat $NAS_BREWDIR/Brewfile.NLMacMiniM1" > "$MINI_FILE" 2>/dev/null || [ ! -s "$MINI_FILE" ]; then
     log "✗ failed to fetch Brewfile.NLMacMiniM1 from $NAS_SSH:$NAS_BREWDIR"
+    hb_ping /fail "failed to fetch Brewfile.NLMacMiniM1"
     push_log
     exit 1
 fi
 if ! SSHNAS "cat $NAS_BREWDIR/Brewfile.NLMacBookProM3" > "$MACBOOK_FILE" 2>/dev/null || [ ! -s "$MACBOOK_FILE" ]; then
     log "✗ failed to fetch Brewfile.NLMacBookProM3 from $NAS_SSH:$NAS_BREWDIR"
+    hb_ping /fail "failed to fetch Brewfile.NLMacBookProM3"
     push_log
     exit 1
 fi
@@ -305,12 +319,16 @@ then
 else
     log "✗ osascript failed — check Mail.app Automation permission in"
     log "  System Settings → Privacy & Security → Automation"
+    hb_ping /fail "Mail did not send the email (osascript failed)"
     rm -f "$HTML_FILE"
     push_log
     exit 1
 fi
 
 rm -f "$HTML_FILE"
+
+hb_ping "" "sent: $SUBJECT"
+[ -n "${HB_URL_BREW_DIFF:-}" ] && log "✓ Healthchecks brew-diff pinged" || log "  (no $HB_ENV: no Healthchecks ping)"
 
 log "━━━ brew-diff-email.sh complete ━━━"
 log ""

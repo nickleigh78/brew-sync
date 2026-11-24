@@ -17,7 +17,8 @@
 #   three Macs. This installer bakes the fix in.
 #
 # SCOPE: installs the launchd USER AGENTS (plists) quarantine-safe and reloads
-#   them, choosing the right set per machine (Mini has no brewdiff). Run as the
+#   them, choosing the right set per machine (the Mini sends the diff; since
+#   2026-11-25 the MacBook's brewdiff is retired). Run as the
 #   logged-in user — NOT sudo. The /usr/local/bin script copies are separate sudo
 #   steps (see README "Deploying script updates").
 #
@@ -33,15 +34,27 @@ me="$(scutil --get ComputerName 2>/dev/null | tr '[:upper:]' '[:lower:]')"
 # MZMacMini is ISOLATED (security issue, 2026-09-22) — OUT OF SCOPE for deployment
 # until re-enabled (spike-chilli-network/decisions/mac-ssh-mesh.md). Its arm is kept
 # below so re-onboarding is a one-line un-comment, but for now it refuses to install.
+RETIRE=""
 case "$me" in
-  nlmacbookprom3)          PLISTS="com.user.brewupdate com.user.brewsync com.user.brewdiff" ;;  # MacBook sends the diff
-  nlmacminim1)             PLISTS="com.user.brewupdate com.user.brewsync" ;;                     # no brewdiff
+  nlmacbookprom3)          PLISTS="com.user.brewupdate com.user.brewsync"                        # travels: no diff
+                           RETIRE="com.user.brewdiff" ;;                                         # moved to the Mini 2026-11-25
+  nlmacminim1)             PLISTS="com.user.brewupdate com.user.brewsync com.user.brewdiff" ;;  # always home: sends the diff
   mzmacmini)               echo "MZMacMini is ISOLATED (out of scope until re-enabled) — refusing to deploy." >&2
                            echo "  Re-enable: see spike-chilli-network/decisions/mac-ssh-mesh.md, then set PLISTS here." >&2
                            exit 0 ;;  # future: PLISTS="com.user.brewupdate com.user.brewsync"
   *) echo "warning: unrecognised machine '$me' — installing brewupdate + brewsync only" >&2
      PLISTS="com.user.brewupdate com.user.brewsync" ;;
 esac
+
+# Agents this machine no longer runs: unload, and move the plist out of LaunchAgents (kept, not deleted).
+for label in $RETIRE; do
+  dest="$LA/$label.plist"
+  [ -f "$dest" ] || continue
+  launchctl unload "$dest" 2>/dev/null || true
+  mkdir -p "$HOME/.local/state/brew-sync/retired-agents"
+  mv "$dest" "$HOME/.local/state/brew-sync/retired-agents/$label.plist"
+  echo "retired $label (plist moved to ~/.local/state/brew-sync/retired-agents/)"
+done
 
 for label in $PLISTS; do
   src="$REPO/launchd/$label.plist"

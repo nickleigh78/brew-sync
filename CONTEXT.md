@@ -4,6 +4,9 @@ Epic: E2 Mac Utilities
 Role: Automated Homebrew maintenance across NLMacMiniM1 and NLMacbookProM3
 Parent planning: spike-chilli-network/instructions/master-doc.md
 Status: PRODUCTION on NLMacMiniM1 + NLMacbookProM3. **MZMacMini ISOLATED 2026-09-22 (security issue) — OUT OF SCOPE, not deployed (confirmed: no agents installed; never actually scheduled — T28/T31). Re-enable per spike-chilli-network/decisions/mac-ssh-mesh.md; keep MZ in machine-detection for future.** (NB pipeline health: `brewupdate` broken + `brewdiff` dead per docs/health-check-2026-09-12.md → T31 fix.)
+**2026-11-25:** the weekly diff email moved to NLMacMiniM1 (always home; Nick's call), with the Healthchecks
+`brew-diff` missed-week alert; the MacBook's brewdiff agent is retired. Every MacBook send from 14 Oct to 18 Nov had
+failed silently in Mail (osascript); the 25 Nov 03:00 send worked with nothing changed. Test run on the Mini: 08:54 OK.
 
 ---
 
