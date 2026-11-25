@@ -100,8 +100,8 @@ SSH key auth is configured between MacBook and Mini (no password prompts).
 
 **The diff email moved to the Mini on 2026-11-25** (Nick: it's the always-on home machine; the MacBook travels). From
 14 Oct to 18 Nov every MacBook send had failed silently in Mail (osascript). The installer now retires the MacBook's
-`com.user.brewdiff` (its plist is kept in `~/.local/state/brew-sync/retired-agents/`); the MacBook's old copy of
-`brew-diff-email.sh` in `/usr/local/bin/` is left in place and unused. **Missed-week alert:** the script pings the
+`com.user.brewdiff` (unloaded, its installed plist deleted), and the MacBook's old `/usr/local/bin/brew-diff-email.sh`
+is removed too (Nick, 25 Nov: no cruft). **Missed-week alert:** the script pings the
 Healthchecks check `brew-diff` (cron Wed 03:00, 6 h grace): a success pings, a failure pings `/fail`, and a missed week
 turns the check down, which alerts Nick. The ping URL lives outside the repo, in the Mini's
 `~/.config/brew-sync/heartbeats.env` (`HB_URL_BREW_DIFF`, mode 600).

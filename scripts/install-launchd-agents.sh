@@ -46,14 +46,14 @@ case "$me" in
      PLISTS="com.user.brewupdate com.user.brewsync" ;;
 esac
 
-# Agents this machine no longer runs: unload, and move the plist out of LaunchAgents (kept, not deleted).
+# Agents this machine no longer runs: unload and delete the installed plist (the repo keeps the source; Nick, 25 Nov:
+# no cruft left behind).
 for label in $RETIRE; do
   dest="$LA/$label.plist"
   [ -f "$dest" ] || continue
   launchctl unload "$dest" 2>/dev/null || true
-  mkdir -p "$HOME/.local/state/brew-sync/retired-agents"
-  mv "$dest" "$HOME/.local/state/brew-sync/retired-agents/$label.plist"
-  echo "retired $label (plist moved to ~/.local/state/brew-sync/retired-agents/)"
+  rm -f "$dest"
+  echo "retired $label (unloaded; its installed plist deleted)"
 done
 
 for label in $PLISTS; do

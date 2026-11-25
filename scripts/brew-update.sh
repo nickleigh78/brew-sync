@@ -3,7 +3,7 @@
 # brew-update.sh
 # Spike & Chilli Home Network (E2) — Homebrew Auto-Update
 # =============================================================================
-# Runs daily via launchd (com.user.brewupdate.plist).
+# Runs weekly, Wednesday 01:00, via launchd (com.user.brewupdate.plist).
 # Shared across all three Macs — auto-detects brew path at runtime.
 #
 # Actions: brew update → brew upgrade → brew cleanup
