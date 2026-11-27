@@ -6,7 +6,7 @@
 # Runs weekly, Wednesday 01:00, via launchd (com.user.brewupdate.plist).
 # Shared across all three Macs — auto-detects brew path at runtime.
 #
-# Actions: brew update → brew upgrade → brew cleanup
+# Actions: brew update → brew upgrade → brew cleanup --prune=all
 #
 # Does NOT install new packages (see brew-bundle-install.sh).
 # Does NOT run brew doctor (noisy in automation — run manually when needed).
@@ -96,10 +96,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# brew cleanup — remove stale downloads and old formula versions
+# brew cleanup --prune=all — remove ALL cached downloads (not just those older than
+# 120 days) and old formula versions. Nick, 2026-11-28: the cache only builds up.
 # ---------------------------------------------------------------------------
-log "→ brew cleanup"
-if "$BREW" cleanup >> "$LOG_FILE" 2>&1; then
+log "→ brew cleanup --prune=all"
+if "$BREW" cleanup --prune=all >> "$LOG_FILE" 2>&1; then
     log "✓ brew cleanup complete"
 else
     log "⚠ brew cleanup exited non-zero — check above for detail"

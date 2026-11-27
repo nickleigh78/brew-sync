@@ -27,7 +27,7 @@ Curate the shared Brewfile to exclude packages requiring newer macOS.
 
 | Script | Trigger | Machine(s) | What it does |
 |---|---|---|---|
-| `brew-update.sh` | launchd weekly Wed 01:00 | all 3 | update + upgrade + cleanup |
+| `brew-update.sh` | launchd weekly Wed 01:00 | all 3 | update + upgrade + cleanup (whole cache) |
 | `brew-sync.sh` | launchd weekly Wed 02:00 | all 3 | dump `Brewfile.<MachineName>` to NAS |
 | `brew-bundle-install.sh` | **manual only** | all 3 | install from shared Brewfile on this Mac |
 | `sync-macs.sh` | **manual only** | MacBook or Mini | install shared Brewfile on BOTH Macs via SSH |

@@ -42,7 +42,7 @@ below still read/write the mount.
 | Script | Type | What it does |
 |---|---|---|
 | `brew-sync.sh` | Automated (weekly, Wed 02:00) | Dumps per-machine Brewfile to network-ops |
-| `brew-update.sh` | Automated (weekly, Wed 01:00) | brew update → upgrade → cleanup |
+| `brew-update.sh` | Automated (weekly, Wed 01:00) | brew update → upgrade → cleanup --prune=all |
 | `brew-bundle-install.sh` | Manual | Installs shared Brewfile on this machine only |
 | `sync-macs.sh` | Manual | Installs shared Brewfile on both Macs via SSH |
 | `brew-diff-email.sh` | Automated (weekly, Wed 03:00) | Diffs both Brewfiles, emails HTML report |
