@@ -114,11 +114,12 @@ echo ""
 # ---------------------------------------------------------------------------
 REACHABLE=""
 for SSH_HOST in $TARGETS; do
-    SSH_ADDR="$(ssh -G "$SSH_USER@$SSH_HOST" 2>/dev/null | awk '$1=="hostname"{print $2; exit}')"
-    SSH_PORT="$(ssh -G "$SSH_USER@$SSH_HOST" 2>/dev/null | awk '$1=="port"{print $2; exit}')"
+    # One ssh -G call (the alias may run a Match test of its own); -G 5 bounds the connect itself (macOS nc's -w
+    # doesn't, so a dead address would take ~75 s).
+    read -r SSH_ADDR SSH_PORT <<< "$(ssh -G "$SSH_USER@$SSH_HOST" 2>/dev/null | awk '$1=="hostname"{h=$2} $1=="port"{p=$2} END{print h, p}')"
     SSH_ADDR="${SSH_ADDR:-$SSH_HOST}"; SSH_PORT="${SSH_PORT:-22}"
     log "→ Checking connectivity to $SSH_HOST ($SSH_ADDR port $SSH_PORT)..."
-    if nc -z -w 5 "$SSH_ADDR" "$SSH_PORT" 2>/dev/null; then
+    if nc -z -G 5 -w 5 "$SSH_ADDR" "$SSH_PORT" 2>/dev/null; then
         log "✓ $SSH_HOST is reachable"
         REACHABLE="$REACHABLE $SSH_HOST"
     else
