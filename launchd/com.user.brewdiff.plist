@@ -9,7 +9,7 @@ Spike & Chilli Home Network (E2) — Weekly Brew Diff Email Agent
 =============================================================================
 
 WHAT:   Fires brew-diff-email.sh weekly on Wednesday at 03:00.
-        Diffs Brewfile.NLMacMiniM1 vs Brewfile.NLMacbookProM3 from
+        Diffs Brewfile.NLMacMiniM1 vs each laptop's (Chilli, Spikey) from
         network-ops/data/brew-sync/ and emails a styled HTML summary.
         Sends a heartbeat "all in sync" email if no differences found.
 

@@ -13,7 +13,8 @@ and sends a weekly HTML diff email summarising any divergence.
 | Machine | Owner | Arch | macOS | Brew path |
 |---|---|---|---|---|
 | NLMacMiniM1 | Nick | Apple Silicon | current | `/opt/homebrew/bin/brew` |
-| NLMacbookProM3 | Nick | Apple Silicon | current | `/opt/homebrew/bin/brew` |
+| Chilli (the old MacBook Pro M3 1TB; NLMacBookProM3 until its rename) | Nick | Apple Silicon | current | `/opt/homebrew/bin/brew` (plus a 2018 Intel Homebrew in `/usr/local`) |
+| Spikey (the new MacBook Pro M3 512GB, from Dec 2026) | Nick | Apple Silicon | current | `/opt/homebrew/bin/brew` |
 | MZMacMini | Marty | Intel | older (permanent) | `/usr/local/bin/brew` |
 
 Scripts auto-detect the brew path at runtime. **MZMacMini will always
@@ -30,8 +31,8 @@ Curate the shared Brewfile to exclude packages requiring newer macOS.
 | `brew-update.sh` | launchd weekly Wed 01:00 | all 3 | update + upgrade + cleanup (whole cache) |
 | `brew-sync.sh` | launchd weekly Wed 02:00 | all 3 | dump `Brewfile.<MachineName>` to NAS |
 | `brew-bundle-install.sh` | **manual only** | all 3 | install from shared Brewfile on this Mac |
-| `sync-macs.sh` | **manual only** | MacBook or Mini | install shared Brewfile on BOTH Macs via SSH |
-| `brew-diff-email.sh` | launchd weekly Wed 03:00 | Mini only | diff both Brewfiles, send HTML email |
+| `sync-macs.sh` | **manual only** | any of the three | install the shared Brewfile here and on the others via SSH (the Mini → chilli + spikey; a laptop → mini) |
+| `brew-diff-email.sh` | launchd weekly Wed 03:00 | Mini only | diff each laptop's Brewfile (Chilli, Spikey) against the Mini's, send one HTML email |
 
 The three scheduled jobs form one weekly pipeline on **Wednesday**, staggered
 one hour apart so each stage feeds the next: **01:00** update/upgrade →
@@ -51,7 +52,8 @@ live on the NAS network-ops share:
 /Volumes/network-ops/data/brew-sync/
 ├── Brewfile                    ← shared curated baseline — edit manually
 ├── Brewfile.NLMacMiniM1        ← auto-generated weekly by brew-sync.sh
-└── Brewfile.NLMacbookProM3     ← auto-generated weekly by brew-sync.sh
+├── Brewfile.Chilli / Brewfile.Spikey ← auto-generated weekly by brew-sync.sh (Brewfile.<ComputerName>)
+└── Brewfile.NLMacBookProM3     ← the old laptop's, until its first brew-sync as Chilli (the diff falls back to it)
 ```
 
 `/Volumes/network-ops` is a NAS share mounted by `mount-nas-locations`.
@@ -92,25 +94,28 @@ network-ops is not mounted; rotation applies to whichever dir is active.
 
 | Machine | Scripts | Plists loaded | Notes |
 |---|---|---|---|
-| NLMacbookProM3 | all 6 in `/usr/local/bin/` | brewsync, brewupdate | Travels; brewdiff retired 2026-11-25 |
+| Chilli (NLMacBookProM3) | all 6 in `/usr/local/bin/` | brewsync, brewupdate | Travels; brewdiff retired 2026-11-25 |
+| Spikey | `brew-sync.sh` (rename stage 6, Dec 2026) | brewsync only | Travel laptop. brewupdate only with Nick's explicit go (7 Dec 2026) |
 | NLMacMiniM1 | 5 in `/usr/local/bin/` | brewsync, brewupdate, brewdiff | Always home; sends the diff email |
 | MZMacMini | **none (isolated)** | **none** | **ISOLATED 2026-09-22 (security issue) — OUT OF SCOPE, no deploy until re-enabled.** Confirmed live: no `com.user.*` agents installed. Earlier "scp deploy — brewsync/brewupdate" was aspirational, never actually scheduled (T28/T31). Re-enable per `spike-chilli-network/decisions/mac-ssh-mesh.md`; keep MZ in `install-launchd-agents.sh` machine-detection for that future deploy. |
 
-SSH key auth is configured between MacBook and Mini (no password prompts).
+SSH key auth is configured between each laptop and the Mini (no password prompts).
 
 **The diff email moved to the Mini on 2026-11-25** (Nick: it's the always-on home machine; the MacBook travels). From
 14 Oct to 18 Nov every MacBook send had failed silently in Mail (osascript). The installer now retires the MacBook's
 `com.user.brewdiff` (unloaded, its installed plist deleted), and the MacBook's old `/usr/local/bin/brew-diff-email.sh`
 is removed too (Nick, 25 Nov: no cruft). **Missed-week alert:** the script pings the
-Healthchecks check `brew-diff` (cron Wed 03:00, 6 h grace): a success pings, a failure pings `/fail`, and a missed week
-turns the check down, which alerts Nick. The ping URL lives outside the repo, in the Mini's
+Healthchecks check `brew-diff` (cron Wed 03:00, 6 h grace): a sent email pings success, a failure pings `/fail`, and a
+missed week turns the check down, which alerts Nick. A laptop whose Brewfile is missing, unread or stale doesn't fail the
+run: the email names it, and the success ping's body carries the counts (`problems=N unexpected=N`), visible in the
+check's event log. The ping URL lives outside the repo, in the Mini's
 `~/.config/brew-sync/heartbeats.env` (`HB_URL_BREW_DIFF`, mode 600).
 
 ---
 
 ## Deploying script updates
 
-### NLMacbookProM3 / NLMacMiniM1
+### Chilli / Spikey / NLMacMiniM1
 
 ```bash
 # After pulling latest changes on MacBook:

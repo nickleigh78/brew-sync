@@ -1,7 +1,7 @@
 # brew-sync — Claude Code context
 Project: Spike & Chilli Home Network
 Epic: E2 Mac Utilities
-Role: Automated Homebrew maintenance across NLMacMiniM1 and NLMacbookProM3
+Role: Automated Homebrew maintenance across NLMacMiniM1 and the two laptops, Chilli (NLMacBookProM3 until its rename) and Spikey
 Parent planning: spike-chilli-network/instructions/master-doc.md
 Status: PRODUCTION on NLMacMiniM1 + NLMacbookProM3. **MZMacMini ISOLATED 2026-09-22 (security issue) — OUT OF SCOPE, not deployed (confirmed: no agents installed; never actually scheduled — T28/T31). Re-enable per spike-chilli-network/decisions/mac-ssh-mesh.md; keep MZ in machine-detection for future.** (NB pipeline health: `brewupdate` broken + `brewdiff` dead per docs/health-check-2026-09-12.md → T31 fix.)
 **2026-11-25:** the weekly diff email moved to NLMacMiniM1 (always home; Nick's call), with the Healthchecks
@@ -23,7 +23,8 @@ GitHub mirror is appropriate (unlike opnsense-config, mount-nas-locations).
 /Volumes/network-ops/data/brew-sync/
 ├── Brewfile                    ← shared curated baseline (manually edited)
 ├── Brewfile.NLMacMiniM1        ← auto-generated weekly by brew-sync.sh
-└── Brewfile.NLMacBookProM3     ← auto-generated weekly by brew-sync.sh
+├── Brewfile.Chilli, Brewfile.Spikey ← auto-generated weekly by brew-sync.sh (Brewfile.<ComputerName>)
+└── Brewfile.NLMacBookProM3     ← the old laptop's until its first brew-sync as Chilli
 ```
 
 Brewfile.MZMacMini is not yet migrated to network-ops (MZMacMini deployment
