@@ -36,8 +36,10 @@ me="$(scutil --get ComputerName 2>/dev/null | tr '[:upper:]' '[:lower:]')"
 # below so re-onboarding is a one-line un-comment, but for now it refuses to install.
 RETIRE=""
 case "$me" in
-  nlmacbookprom3)          PLISTS="com.user.brewupdate com.user.brewsync"                        # travels: no diff
+  nlmacbookprom3|chilli)   PLISTS="com.user.brewupdate com.user.brewsync"                        # travels: no diff
                            RETIRE="com.user.brewdiff" ;;                                         # moved to the Mini 2026-11-25
+  spikey)                  PLISTS="com.user.brewsync" ;;  # 7 Dec 2026: snapshot only. brewupdate (a weekly brew upgrade)
+                           # only with Nick's explicit go
   nlmacminim1)             PLISTS="com.user.brewupdate com.user.brewsync com.user.brewdiff" ;;  # always home: sends the diff
   mzmacmini)               echo "MZMacMini is ISOLATED (out of scope until re-enabled) — refusing to deploy." >&2
                            echo "  Re-enable: see spike-chilli-network/decisions/mac-ssh-mesh.md, then set PLISTS here." >&2

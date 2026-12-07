@@ -7,11 +7,12 @@
 # after brew-sync at 02:00 so Brewfiles are fresh). It ran on the MacBook until
 # 2026-11-25; it moved to the Mini because the Mini is always home (Nick).
 #
-# Fetches both per-machine Brewfiles from network-ops/data/brew-sync/, diffs
-# them, and sends a styled HTML email summarising what differs.
+# Fetches the Mini's Brewfile and each laptop's from network-ops/data/brew-sync/,
+# diffs each laptop against the Mini, and sends one styled HTML email with a
+# part per laptop.
 #
-# If the machines are identical, a heartbeat "all in sync" email is sent
-# so there is always a weekly confirmation the agent ran.
+# The email goes every week, differences or not, so there is always a weekly
+# confirmation the agent ran.
 #
 # TRANSPORT (2026-09-24, T31): FDA-free SSH, not the SMB mount. The old
 #   "-d /Volumes/network-ops" guard only checks the mount is *visible*, not
@@ -30,6 +31,11 @@
 #   Mini Brewfile against a stale lowercase-b leftover from 2026-07-10
 #   instead of the current MacBook Brewfile. See NEXT.md re: deleting that
 #   stale NAS-side file (not done here — this task is repo-only).
+#
+# BOTH LAPTOPS (2026-12-07, the spikey/Chilli rename): one email, one part per laptop (Chilli, Spikey),
+#   each diffed against the Mini; a laptop Brewfile that is missing, unreadable or more than 8 days old is
+#   named in the email and counted in the Healthchecks ping body. Chilli reads Brewfile.NLMacBookProM3 until
+#   its first brew-sync as Chilli.
 #
 # Requires Mail.app configured with the target email on this machine.
 # On first run: approve "Terminal wants to control Mail" in
@@ -90,10 +96,18 @@ fi
 log "━━━ brew-diff-email.sh starting — $MACHINE ━━━"
 
 MINI_FILE="$STAGE/Brewfile.NLMacMiniM1"
-MACBOOK_FILE="$STAGE/Brewfile.NLMacBookProM3"
+STALE_DAYS=8
+
+# Laptops (rename 2026-12-07, Spikey Setup goal 2): the Mini is diffed against EACH laptop's
+# Brewfile.<ComputerName>, written by brew-sync.sh on that laptop. Entries are "Label:file[,fallback]":
+# Chilli (the old MacBook, NLMacBookProM3 until its rename) falls back to Brewfile.NLMacBookProM3 until its
+# first brew-sync under the new name writes Brewfile.Chilli. A laptop whose Brewfile is missing, or older
+# than STALE_DAYS (compared in seconds), is NAMED in the email (never silently skipped). A failed ssh to the
+# NAS (exit 255) is told apart from a missing file.
+LAPTOPS="Chilli:Brewfile.Chilli,Brewfile.NLMacBookProM3 Spikey:Brewfile.Spikey"
 
 # ---------------------------------------------------------------------------
-# Fetch both Brewfiles over SSH (not the SMB mount)
+# Fetch the Mini's Brewfile over SSH (not the SMB mount): without it there is nothing to diff
 # ---------------------------------------------------------------------------
 if ! SSHNAS "cat $NAS_BREWDIR/Brewfile.NLMacMiniM1" > "$MINI_FILE" 2>/dev/null || [ ! -s "$MINI_FILE" ]; then
     log "✗ failed to fetch Brewfile.NLMacMiniM1 from $NAS_SSH:$NAS_BREWDIR"
@@ -101,22 +115,10 @@ if ! SSHNAS "cat $NAS_BREWDIR/Brewfile.NLMacMiniM1" > "$MINI_FILE" 2>/dev/null |
     push_log
     exit 1
 fi
-if ! SSHNAS "cat $NAS_BREWDIR/Brewfile.NLMacBookProM3" > "$MACBOOK_FILE" 2>/dev/null || [ ! -s "$MACBOOK_FILE" ]; then
-    log "✗ failed to fetch Brewfile.NLMacBookProM3 from $NAS_SSH:$NAS_BREWDIR"
-    hb_ping /fail "failed to fetch Brewfile.NLMacBookProM3"
-    push_log
-    exit 1
-fi
-log "✓ fetched both Brewfiles from $NAS_SSH:$NAS_BREWDIR"
+log "✓ fetched Brewfile.NLMacMiniM1 from $NAS_SSH:$NAS_BREWDIR"
 
-# ---------------------------------------------------------------------------
-# Diff — strip any residual --describe comment lines
-# ---------------------------------------------------------------------------
-DIFF_OUTPUT="$(diff \
-    <(grep -v '^#' "$MINI_FILE") \
-    <(grep -v '^#' "$MACBOOK_FILE"))"
-
-SUBJECT="Weekly Brew Diff — NLMacMiniM1 vs NLMacbookProM3 — ${DATE_SHORT}"
+NOW="$(date +%s)"
+SUBJECT="Weekly Brew Diff — NLMacMiniM1 vs Chilli and Spikey — ${DATE_SHORT}"
 log "  subject: $SUBJECT"
 
 # ---------------------------------------------------------------------------
@@ -139,6 +141,91 @@ in_list() {
 # ---------------------------------------------------------------------------
 # Build HTML email
 # ---------------------------------------------------------------------------
+
+html_esc() { local s="$1"; s="${s//&/&amp;}"; s="${s//</&lt;}"; s="${s//>/&gt;}"; printf '%s' "$s"; }
+
+# One laptop's part of the email. $1 = label, $2 = the staged Brewfile name ("" = none found),
+# $3 = its age in seconds, $4 = the names tried, $5 = why none was found: missing | ssh | read.
+laptop_section() {
+    local label="$1" f="$2" secs="$3" tried="$4" why="$5"
+    local diff_out line raw pkg esc note age rows="" rawhtml="" unexpected=0
+    printf '<div class="lap">🖥️ NLMacMiniM1 &nbsp;vs&nbsp; 💻 %s</div>\n' "$label" >> "$HTML_FILE"
+    if [ -z "$f" ]; then
+        PROBLEMS=$((PROBLEMS + 1))
+        case "$why" in
+            ssh)
+                log "⚠ $label: the NAS did not answer over SSH while reading its Brewfile"
+                printf '<div class="status"><span class="badge badge-warn">⚠️ Not read</span><span class="status-msg">The NAS did not answer over SSH while reading %s'"'"'s Brewfile. Its state is unknown this week.</span></div>\n' \
+                    "$label" >> "$HTML_FILE" ;;
+            read)
+                log "⚠ $label: a Brewfile was found but came back empty or unreadable (tried: ${tried//,/ })"
+                printf '<div class="status"><span class="badge badge-warn">⚠️ Not read</span><span class="status-msg">%s'"'"'s Brewfile was found on the NAS but came back empty or unreadable.</span></div>\n' \
+                    "$label" >> "$HTML_FILE" ;;
+            *)
+                log "⚠ $label: no Brewfile on the NAS (tried: ${tried//,/ })"
+                printf '<div class="status"><span class="badge badge-warn">⚠️ No Brewfile</span><span class="status-msg">No %s on the NAS: brew-sync has not run on %s under this name yet.</span></div>\n' \
+                    "$(html_esc "${tried//,/ or }")" "$label" >> "$HTML_FILE" ;;
+        esac
+        return
+    fi
+    age="$((secs / 86400)) days $(((secs % 86400) / 3600)) hours"
+    if [ "$secs" -gt $((STALE_DAYS * 86400)) ]; then
+        log "⚠ $label: $f is $age old"
+        PROBLEMS=$((PROBLEMS + 1))
+        printf '<div class="status"><span class="badge badge-warn">⚠️ Stale</span><span class="status-msg">%s was last written %s ago (more than %s days): %s looks to have missed a weekly brew-sync (asleep or away?).</span></div>\n' \
+            "$f" "$age" "$STALE_DAYS" "$label" >> "$HTML_FILE"
+    fi
+    log "  $label: diffing against $f ($age old)"
+    diff_out="$(diff <(grep -v '^#' "$MINI_FILE") <(grep -v '^#' "$STAGE/$f"))"
+    if [ -z "$diff_out" ]; then
+        printf '<div class="status"><span class="badge badge-ok">✅ Identical</span><span class="status-msg">Same Homebrew state as the Mini (%s).</span></div>\n' \
+            "$f" >> "$HTML_FILE"
+        return
+    fi
+    while IFS= read -r line; do
+        case "$line" in
+            "< "*|"> "*)
+                raw="${line#[<>] }"
+                pkg="$(printf '%s' "$raw" | grep -oE '"[^"]+"' | head -1 | tr -d '"')"
+                esc="$(html_esc "$raw")"
+                # shellcheck disable=SC2086
+                if [ "${line:0:1}" = "<" ] && in_list "$pkg" $KNOWN_MINI_ONLY; then
+                    note='<span class="row-note">Mini only — expected</span>'
+                elif [ "${line:0:1}" = ">" ] && in_list "$pkg" $KNOWN_BOOK_ONLY; then
+                    note="<span class=\"row-note\">${label} only — expected</span>"
+                elif in_list "$pkg" $KNOWN_BOTH_ORDER; then
+                    note='<span class="row-note">ordering only — on both machines</span>'
+                else
+                    note=''
+                    unexpected=$((unexpected + 1))
+                fi
+                if [ "${line:0:1}" = "<" ]; then
+                    rows+="<div class=\"row row-mini\"><span class=\"row-tag\">&lt;</span><span>🖥️ ${esc}</span>${note}</div>"
+                    rawhtml+="<span class=\"raw-mini\">$(html_esc "$line")</span>"$'\n'
+                else
+                    rows+="<div class=\"row row-book\"><span class=\"row-tag\">&gt;</span><span>💻 ${esc}</span>${note}</div>"
+                    rawhtml+="<span class=\"raw-book\">$(html_esc "$line")</span>"$'\n'
+                fi
+                ;;
+            *)
+                rawhtml+="$(html_esc "$line")"$'\n'
+                ;;
+        esac
+    done <<< "$diff_out"
+    if [ "$unexpected" -gt 0 ]; then
+        UNEXPECTED_TOTAL=$((UNEXPECTED_TOTAL + unexpected))
+        printf '<div class="status"><span class="badge badge-warn">⚠️ Review needed</span><span class="status-msg">%d package(s) outside the expected list.</span></div>\n' \
+            "$unexpected" >> "$HTML_FILE"
+    else
+        printf '<div class="status"><span class="badge badge-ok">✅ Expected only</span><span class="status-msg">All differences are on the known list.</span></div>\n' \
+            >> "$HTML_FILE"
+    fi
+    printf '<div class="section"><p class="section-label">Key</p><div class="key"><div class="key-item"><div class="dot dot-mini"></div>🖥️ Mac Mini only (&lt;)</div><div class="key-item"><div class="dot dot-book"></div>💻 %s only (&gt;)</div></div></div>\n' \
+        "$label" >> "$HTML_FILE"
+    printf '<div class="section"><p class="section-label">📋 Packages</p>%s</div>\n' "$rows" >> "$HTML_FILE"
+    printf '<div class="section"><p class="section-label">📄 Raw diff</p><div class="raw">%s</div></div>\n' "$rawhtml" >> "$HTML_FILE"
+}
+
 HTML_FILE="$(mktemp /tmp/brew-diff-XXXXXX.html)"
 
 # Static CSS + opening tags
@@ -180,6 +267,7 @@ body{margin:0;padding:20px;background:#f0f2f5;font-family:-apple-system,BlinkMac
 .ok-sub{font-size:13px;color:#888}
 .footer{padding:16px 24px;background:#fafafa;font-size:12px;color:#888;line-height:2}
 .footer code{background:#eee;padding:2px 6px;border-radius:4px;font-family:'SF Mono',monospace;font-size:11px;color:#444}
+.lap{padding:18px 24px 4px;font-size:15px;font-weight:700;color:#333;border-top:3px solid #f0f2f5}
 </style>
 </head>
 <body>
@@ -187,108 +275,31 @@ body{margin:0;padding:20px;background:#f0f2f5;font-family:-apple-system,BlinkMac
 HTMLHEAD
 
 # Header (dynamic date)
-printf '<div class="hdr"><div class="hdr-icon">📦</div><p class="hdr-title">Weekly Brew Diff</p><p class="hdr-sub">NLMacMiniM1 vs NLMacbookProM3 &nbsp;·&nbsp; %s</p></div>\n' \
+printf '<div class="hdr"><div class="hdr-icon">📦</div><p class="hdr-title">Weekly Brew Diff</p><p class="hdr-sub">NLMacMiniM1 vs Chilli and Spikey &nbsp;·&nbsp; %s</p></div>\n' \
     "$DATE_DISPLAY" >> "$HTML_FILE"
 
-if [ -z "$DIFF_OUTPUT" ]; then
-    # ---------------------------------------------------------------------------
-    # Heartbeat — no differences
-    # ---------------------------------------------------------------------------
-    cat >> "$HTML_FILE" << 'NODIFF'
-<div class="status"><span class="badge badge-ok">✅ Identical</span><span class="status-msg">Both machines are in sync.</span></div>
-<div class="ok-body">
-  <div class="ok-icon">✅</div>
-  <div class="ok-title">Machines are in sync</div>
-  <div class="ok-sub">NLMacMiniM1 and NLMacbookProM3 share the same Homebrew state.</div>
-</div>
-NODIFF
-
-else
-    # ---------------------------------------------------------------------------
-    # Process diff — categorise and build HTML rows
-    # ---------------------------------------------------------------------------
-    DIFF_ROWS=""
-    RAW_HTML=""
-    HAS_UNEXPECTED=false
-    UNEXPECTED_COUNT=0
-
-    while IFS= read -r line; do
-        case "$line" in
-            "< "*)
-                raw="${line#< }"
-                pkg="$(printf '%s' "$raw" | grep -oE '"[^"]+"' | head -1 | tr -d '"')"
-                esc="${raw//&/&amp;}"; esc="${esc//</&lt;}"; esc="${esc//>/&gt;}"
-                # shellcheck disable=SC2086
-                if in_list "$pkg" $KNOWN_MINI_ONLY; then
-                    note='<span class="row-note">Mini only — expected</span>'
-                elif in_list "$pkg" $KNOWN_BOTH_ORDER; then
-                    note='<span class="row-note">ordering only — on both machines</span>'
-                else
-                    note=''
-                    HAS_UNEXPECTED=true
-                    UNEXPECTED_COUNT=$((UNEXPECTED_COUNT + 1))
-                fi
-                DIFF_ROWS+="<div class=\"row row-mini\"><span class=\"row-tag\">&lt;</span><span>🖥️ ${esc}</span>${note}</div>"
-                raw_esc="${line//&/&amp;}"; raw_esc="${raw_esc//</&lt;}"; raw_esc="${raw_esc//>/&gt;}"
-                RAW_HTML+="<span class=\"raw-mini\">${raw_esc}</span>"$'\n'
-                ;;
-            "> "*)
-                raw="${line#> }"
-                pkg="$(printf '%s' "$raw" | grep -oE '"[^"]+"' | head -1 | tr -d '"')"
-                esc="${raw//&/&amp;}"; esc="${esc//</&lt;}"; esc="${esc//>/&gt;}"
-                # shellcheck disable=SC2086
-                if in_list "$pkg" $KNOWN_BOOK_ONLY; then
-                    note='<span class="row-note">MacBook only — expected</span>'
-                elif in_list "$pkg" $KNOWN_BOTH_ORDER; then
-                    note='<span class="row-note">ordering only — on both machines</span>'
-                else
-                    note=''
-                    HAS_UNEXPECTED=true
-                    UNEXPECTED_COUNT=$((UNEXPECTED_COUNT + 1))
-                fi
-                DIFF_ROWS+="<div class=\"row row-book\"><span class=\"row-tag\">&gt;</span><span>💻 ${esc}</span>${note}</div>"
-                raw_esc="${line//&/&amp;}"; raw_esc="${raw_esc//</&lt;}"; raw_esc="${raw_esc//>/&gt;}"
-                RAW_HTML+="<span class=\"raw-book\">${raw_esc}</span>"$'\n'
-                ;;
-            *)
-                raw_esc="${line//&/&amp;}"; raw_esc="${raw_esc//</&lt;}"; raw_esc="${raw_esc//>/&gt;}"
-                RAW_HTML+="${raw_esc}"$'\n'
-                ;;
-        esac
-    done <<< "$DIFF_OUTPUT"
-
-    # Status bar
-    if $HAS_UNEXPECTED; then
-        printf '<div class="status"><span class="badge badge-warn">⚠️ Review needed</span><span class="status-msg">%d package(s) outside the expected list.</span></div>\n' \
-            "$UNEXPECTED_COUNT" >> "$HTML_FILE"
-    else
-        printf '<div class="status"><span class="badge badge-ok">✅ Expected only</span><span class="status-msg">All differences are on the known list.</span></div>\n' \
-            >> "$HTML_FILE"
-    fi
-
-    # Key
-    cat >> "$HTML_FILE" << 'KEY'
-<div class="section">
-<p class="section-label">Key</p>
-<div class="key">
-<div class="key-item"><div class="dot dot-mini"></div>🖥️ Mac Mini only (&lt;)</div>
-<div class="key-item"><div class="dot dot-book"></div>💻 MacBook only (&gt;)</div>
-</div></div>
-KEY
-
-    # Packages
-    printf '<div class="section"><p class="section-label">📋 Packages</p>%s</div>\n' \
-        "$DIFF_ROWS" >> "$HTML_FILE"
-
-    # Raw diff
-    printf '<div class="section"><p class="section-label">📄 Raw diff</p><div class="raw">%s</div></div>\n' \
-        "$RAW_HTML" >> "$HTML_FILE"
-fi
+# One part per laptop: fetch its Brewfile (or its fallback) over SSH, note its age, diff it against the Mini's.
+PROBLEMS=0
+UNEXPECTED_TOTAL=0
+for entry in $LAPTOPS; do
+    label="${entry%%:*}"; tried="${entry#*:}"; got=""; secs=""; why="missing"
+    for f in ${tried//,/ }; do
+        mtime="$(SSHNAS "stat -c %Y $NAS_BREWDIR/$f" 2>/dev/null)"; rc=$?
+        [ "$rc" -eq 255 ] && { why="ssh"; break; }     # ssh itself failed: not the same as a missing file
+        case "$mtime" in ''|*[!0-9]*) continue ;; esac  # stat found no file: try the fallback name
+        if SSHNAS "cat $NAS_BREWDIR/$f" > "$STAGE/$f" 2>/dev/null && [ -s "$STAGE/$f" ]; then
+            got="$f"; secs=$(( NOW - mtime )); break
+        fi
+        why="read"; break
+    done
+    laptop_section "$label" "$got" "$secs" "$tried" "$why"
+done
+log "  laptops with a missing, unread or stale Brewfile: $PROBLEMS; packages outside the expected list: $UNEXPECTED_TOTAL"
 
 # Footer (static)
 cat >> "$HTML_FILE" << 'HTMLFOOT'
 <div class="footer">
-🔁 &nbsp;<code>bash /usr/local/bin/sync-macs.sh</code> — sync both Macs to the shared Brewfile<br>
+🔁 &nbsp;<code>bash /usr/local/bin/sync-macs.sh</code> — sync the Mini and both laptops to the shared Brewfile<br>
 📂 &nbsp;<code>/Volumes/network-ops/data/brew-sync/Brewfile</code> — shared baseline
 </div>
 </div>
@@ -327,7 +338,7 @@ fi
 
 rm -f "$HTML_FILE"
 
-hb_ping "" "sent: $SUBJECT"
+hb_ping "" "sent: $SUBJECT; problems=$PROBLEMS unexpected=$UNEXPECTED_TOTAL"
 [ -n "${HB_URL_BREW_DIFF:-}" ] && log "✓ Healthchecks brew-diff pinged" || log "  (no $HB_ENV: no Healthchecks ping)"
 
 log "━━━ brew-diff-email.sh complete ━━━"

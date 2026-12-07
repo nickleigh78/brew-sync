@@ -4,7 +4,7 @@
 # Spike & Chilli Home Network (E2) — Homebrew Brewfile Snapshot
 # =============================================================================
 # Runs weekly via launchd (com.user.brewsync.plist).
-# Shared across NLMacMiniM1 and NLMacbookProM3 — auto-detects machine name
+# Shared across NLMacMiniM1, Chilli and Spikey — auto-detects machine name (writes Brewfile.<ComputerName>)
 # and brew path.
 #
 # WHAT THIS DOES:
